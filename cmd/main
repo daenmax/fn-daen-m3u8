@@ -1,0 +1,178 @@
+#!/bin/bash
+#
+# 飞牛 fnOS 生命周期脚本：start / stop / status
+#
+# 设计说明：
+#   1. 路径全部来自 fnOS 注入的环境变量，不硬编码安装位置。
+#   2. Node 服务监听 Unix Socket，由统一网关转发 /app/fn-daen-m3u8。
+#   3. status 退出码严格：运行=0，未运行=3。
+#   4. 启动前确保两份 N_m3u8DL-RE 可执行（Windows 打的包可能是 0644）。
+
+APP_NAME="fn-daen-m3u8"
+GATEWAY_PREFIX="/app/${APP_NAME}"
+
+export PATH=/var/apps/nodejs_v22/target/bin:$PATH
+
+LOG_DIR="${TRIM_PKGVAR}/logs"
+LOG_FILE="${LOG_DIR}/app.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+APP_DIR="${TRIM_APPDEST}/server"
+
+mkdir -p "$LOG_DIR" "${TRIM_PKGVAR}/tasks"
+
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+}
+
+# 将 TRIM_* 持久化，供运行中的 Node 重新读取授权目录（用户改授权后无需重启）
+persist_env() {
+  mkdir -p "$TRIM_PKGVAR"
+  {
+    echo "TRIM_APPDEST='${TRIM_APPDEST:-}'"
+    echo "TRIM_PKGVAR='${TRIM_PKGVAR:-}'"
+    echo "TRIM_DATA_SHARE_PATHS='${TRIM_DATA_SHARE_PATHS:-}'"
+    echo "TRIM_DATA_ACCESSIBLE_PATHS='${TRIM_DATA_ACCESSIBLE_PATHS:-}'"
+  } > "${TRIM_PKGVAR}/app_env.conf" 2>/dev/null
+  chmod 644 "${TRIM_PKGVAR}/app_env.conf" 2>/dev/null
+}
+
+chmod_bins() {
+  local f
+  for f in \
+    "${TRIM_APPDEST}/bin/linux-x64/N_m3u8DL-RE" \
+    "${TRIM_APPDEST}/bin/linux-arm64/N_m3u8DL-RE" \
+    "${TRIM_APPDEST}/bin/run_n18.sh"; do
+    if [ -f "$f" ]; then
+      chmod 755 "$f" 2>/dev/null || true
+    fi
+  done
+}
+
+read_version() {
+  local manifest v
+  manifest="$(dirname "$TRIM_APPDEST")/manifest"
+  if [ -r "$manifest" ]; then
+    v="$(grep -m1 '^[[:space:]]*version[[:space:]]*=' "$manifest" | cut -d= -f2 | tr -d '[:space:]')"
+    if [ -n "$v" ]; then
+      echo "$v"
+      return 0
+    fi
+  fi
+  echo "1.0.0"
+}
+
+check_process() {
+  local pid="$1"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+read_pid() {
+  [ -r "$PID_FILE" ] || return 1
+  head -n 1 "$PID_FILE" | tr -d '[:space:]'
+}
+
+status_app() {
+  local pid
+  pid="$(read_pid || true)"
+  if check_process "$pid"; then
+    return 0
+  fi
+  [ -f "$PID_FILE" ] && rm -f "$PID_FILE"
+  return 1
+}
+
+start_app() {
+  if status_app; then
+    log_msg "应用已在运行，跳过启动"
+    return 0
+  fi
+
+  if [ ! -f "$APP_DIR/server.js" ]; then
+    echo "服务文件缺失：$APP_DIR/server.js" > "$TRIM_TEMP_LOGFILE"
+    log_msg "启动失败：$APP_DIR/server.js 不存在"
+    return 1
+  fi
+
+  log_msg "正在启动 ${APP_NAME} ..."
+  persist_env
+  chmod_bins
+  rm -f "$SOCKET_PATH"
+
+  local version
+  version="$(read_version)"
+
+  (
+    cd "$APP_DIR" || exit 1
+    DATA_DIR="$TRIM_PKGVAR" \
+    SOCKET_PATH="$SOCKET_PATH" \
+    GATEWAY_PREFIX="$GATEWAY_PREFIX" \
+    APP_VERSION="$version" \
+    nohup node server.js >> "$LOG_FILE" 2>&1 &
+    echo $! > "$PID_FILE"
+  )
+
+  local pid
+  pid="$(read_pid || true)"
+  sleep 1
+
+  if check_process "$pid"; then
+    log_msg "启动成功，PID=${pid}，版本=${version}"
+    return 0
+  fi
+
+  log_msg "启动失败，请查看 $LOG_FILE"
+  echo "应用启动失败，请查看日志：$LOG_FILE" > "$TRIM_TEMP_LOGFILE"
+  rm -f "$PID_FILE" "$SOCKET_PATH"
+  return 1
+}
+
+stop_app() {
+  log_msg "正在停止 ${APP_NAME} ..."
+
+  local pid
+  pid="$(read_pid || true)"
+
+  if ! check_process "$pid"; then
+    rm -f "$PID_FILE" "$SOCKET_PATH"
+    log_msg "进程未运行，无需停止"
+    return 0
+  fi
+
+  kill -TERM "$pid" 2>> "$LOG_FILE" || true
+
+  # Node 会先停止下载任务（最多几秒），给足时间
+  local count=0
+  while check_process "$pid" && [ "$count" -lt 15 ]; do
+    sleep 1
+    count=$((count + 1))
+  done
+
+  if check_process "$pid"; then
+    kill -KILL "$pid" 2>> "$LOG_FILE" || true
+  fi
+
+  rm -f "$PID_FILE" "$SOCKET_PATH"
+  log_msg "已停止"
+  return 0
+}
+
+case "$1" in
+  start)
+    start_app
+    ;;
+  stop)
+    stop_app
+    ;;
+  status)
+    if status_app; then
+      exit 0
+    fi
+    exit 3
+    ;;
+  *)
+    echo "未知命令：$1" > "$TRIM_TEMP_LOGFILE"
+    log_msg "未知命令：$1"
+    exit 1
+    ;;
+esac

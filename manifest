@@ -1,0 +1,20 @@
+appname               = fn-daen-m3u8
+version               = 1.0.0
+display_name          = Daen的m3u8
+desc                  = 基于 N_m3u8DL-RE 的 M3U8 下载工具，支持任务队列、进度、日志与目录授权
+source                = thirdparty
+platform              = all
+
+maintainer            = DaenMax
+maintainer_url        = https://github.com/daenmax
+distributor           = GitHub
+distributor_url       = https://github.com/daenmax/fn-daen-m3u8
+
+os_min_version        = 1.2.1102
+desktop_uidir         = ui
+desktop_applaunchname = fn-daen-m3u8.main
+
+install_dep_apps      = nodejs_v22
+ctl_stop              = true
+checkport             = false
+disable_authorization_path = false

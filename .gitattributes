@@ -1,0 +1,8 @@
+# 统一换行符，避免 cmd/ 和 shell 脚本在 Linux 上因 CRLF 无法执行
+* text=auto eol=lf
+*.bat text eol=crlf
+cmd/* text eol=lf
+*.sh text eol=lf
+*.png binary
+app/bin/linux-x64/N_m3u8DL-RE binary
+app/bin/linux-arm64/N_m3u8DL-RE binary

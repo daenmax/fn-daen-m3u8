@@ -1,0 +1,3 @@
+#!/bin/bash
+# 配置变更前执行：本应用不使用 wizard 配置。
+exit 0

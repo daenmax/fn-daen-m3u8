@@ -1,0 +1,4 @@
+#!/bin/bash
+# 安装文件落地前执行：创建日志与任务目录（幂等）。
+mkdir -p "${TRIM_PKGVAR}/logs" "${TRIM_PKGVAR}/tasks"
+exit 0

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Daen的m3u8</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="app-header glass">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">M3U8</div>
+        <div class="brand-text">
+          <h1>Daen的m3u8</h1>
+          <p>基于 N_m3u8DL-RE · 任务队列与进度</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <span class="version-chip" id="appVersion">v1.0.0</span>
+        <button class="btn" type="button" id="settingsBtn">设置</button>
+      </div>
+    </header>
+
+    <main class="panel glass">
+      <div class="section-head">
+        <div>
+          <h2>新建下载任务</h2>
+          <p class="hint">每行一个 m3u8 地址；同一次提交的地址会归为一个任务组。</p>
+        </div>
+      </div>
+
+      <textarea id="urls" rows="6" spellcheck="false"
+        placeholder="https://example.com/video/master.m3u8&#10;保存名$https://example.com/movie/master.m3u8&#10;保存名$https://example.com/movie/master.m3u8$ffm3u8"></textarea>
+      <p class="hint syntax-hint">支持 <code>名称$地址</code> 或 <code>名称$地址$后缀</code>；不填名称时由下载器自动命名。</p>
+
+      <div class="resource-row">
+        <span class="resource-label">资源站：</span>
+        <a href="http://www.ffzy.tv/" target="_blank" rel="noopener noreferrer">非凡资源网</a>
+        <span class="dot">·</span>
+        <a href="http://www.lzizy.com/" target="_blank" rel="noopener noreferrer">量子资源网</a>
+        <span class="dot">·</span>
+        <a href="https://www.wujinzy.cc/" target="_blank" rel="noopener noreferrer">无尽资源网</a>
+      </div>
+
+      <div class="options-row">
+        <label class="inline-field">
+          <span>下载到</span>
+          <select id="dirSelect"></select>
+        </label>
+        <label class="inline-field">
+          <span>文件夹</span>
+          <input type="text" id="folderName" maxlength="100" placeholder="留空则直接保存到所选目录">
+        </label>
+        <label class="inline-field field-threads">
+          <span>线程</span>
+          <input type="number" id="threads" min="1" max="64" step="1" inputmode="numeric">
+        </label>
+        <button class="btn primary" type="button" id="startBtn">开始下载</button>
+      </div>
+
+      <p class="form-error" id="formError" hidden></p>
+    </main>
+
+    <main class="panel glass">
+      <div class="section-head tasks-head">
+        <div>
+          <h2>下载任务 <span class="count" id="taskCount"></span></h2>
+          <p class="hint" id="refreshHint">每 2 秒刷新一次</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" type="button" id="clearFinishedBtn">清空已结束</button>
+          <button class="btn danger" type="button" id="clearAllBtn">清空全部</button>
+          <button class="btn" type="button" id="refreshBtn">刷新</button>
+        </div>
+      </div>
+
+      <div class="group-list" id="groupList"></div>
+      <div class="empty" id="emptyState" hidden>
+        <div class="empty-icon" aria-hidden="true">⇣</div>
+        <p>暂无任务，在上方粘贴 m3u8 地址开始下载。</p>
+      </div>
+    </main>
+
+    <footer class="app-footer">
+      <span>Daen的m3u8 · 基于 N_m3u8DL-RE</span>
+      <span id="footerInfo"></span>
+    </footer>
+  </div>
+
+  <!-- 设置弹窗 -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-head">
+        <h2 id="settingsTitle">设置</h2>
+        <button class="icon-btn" type="button" data-close="settingsModal" aria-label="关闭">×</button>
+      </div>
+      <form id="settingsForm" class="modal-body" novalidate>
+        <section class="group">
+          <h3>下载参数</h3>
+          <div class="inline-fields">
+            <label class="field">
+              <span>默认线程数</span>
+              <input type="number" id="defaultThreads" min="1" max="64" step="1">
+            </label>
+            <label class="field">
+              <span>同时下载数</span>
+              <input type="number" id="maxConcurrent" min="1" max="10" step="1">
+            </label>
+          </div>
+          <label class="field">
+            <span>任务列表刷新间隔（秒）</span>
+            <input type="number" id="refreshSeconds" min="1" max="300" step="1">
+          </label>
+          <label class="field">
+            <span>默认下载目录</span>
+            <select id="defaultDir"></select>
+          </label>
+          <p class="hint">默认线程数用于新建任务时的初始值；同时下载数超出后会排队。</p>
+        </section>
+
+        <section class="group">
+          <h3>运行环境</h3>
+          <div class="system-info" id="systemInfo">加载中…</div>
+        </section>
+
+        <p class="form-error" id="settingsError" hidden></p>
+
+        <div class="modal-actions">
+          <button class="btn" type="button" data-close="settingsModal">取消</button>
+          <button class="btn primary" type="submit" id="saveSettingsBtn">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 日志弹窗 -->
+  <div class="modal-backdrop" id="logsModal" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="logsTitle">
+      <div class="modal-head">
+        <h2 id="logsTitle">任务日志</h2>
+        <button class="icon-btn" type="button" data-close="logsModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <pre class="log-view" id="logContent">加载中…</pre>
+        <div class="modal-actions">
+          <button class="btn" type="button" id="refreshLogBtn">刷新</button>
+          <button class="btn" type="button" id="copyLogBtn">复制</button>
+          <div class="spacer"></div>
+          <button class="btn primary" type="button" data-close="logsModal">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通用确认 / 提示弹窗 -->
+  <div class="modal-backdrop" id="confirmModal" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="modal-head">
+        <h2 id="confirmTitle">确认</h2>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-message" id="confirmMessage"></p>
+        <div class="modal-actions">
+          <button class="btn" type="button" id="confirmCancel">取消</button>
+          <button class="btn danger" type="button" id="confirmOk">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+  <noscript>
+    <div class="noscript">需要启用 JavaScript 才能使用 Daen的m3u8。</div>
+  </noscript>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
